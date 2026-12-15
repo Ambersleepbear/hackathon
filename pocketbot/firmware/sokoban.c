@@ -47,6 +47,8 @@
 #define BACKOFF_MS 600            // 推完後倒退多久，回到原本的交叉點（通常跟上面一樣）
 #define IR_REPEAT_MS 300          // 等待時每隔多久廣播一次自己的進度
 #define WHITE_LEVEL 30            // 校正後讀值 < 這個 = 白
+#define GAP_CENTER_LEVEL 70       // 數空隙時：中間感測器 < 這個就算「變淺」（空隙太窄，讀不到全白）
+#define SIDE_WHITE_LEVEL 45       // 數空隙時：左右感測器 < 這個算白
 #define BAR_MIN_MS 60             // 黑直條要連續黑這麼久才算真的上了直條（直條 28.6 mm，走過去要好幾百 ms）
 #define GAP_MIN_MS 15             // 三顆都白要持續多久才算一個空隙（太大會漏數、太小會多數）
 
@@ -223,7 +225,7 @@ static void forwardOneNode()
 	// 一開動幾乎馬上就壓到直條，來不及「白 15 ms」→ 第 1 個空隙會漏數，變成多走一格（實測約 5 次 1 次）。
 	// 所以出發前先看一眼：已經在白色上，就直接當作第 1 個空隙已經找到
 	readCalibratedSensors();
-	if(sensors[0] < WHITE_LEVEL && sensors[1] < WHITE_LEVEL && sensors[2] < WHITE_LEVEL) state = 1;
+	if(sensors[0] < SIDE_WHITE_LEVEL && sensors[1] < GAP_CENTER_LEVEL && sensors[2] < SIDE_WHITE_LEVEL) state = 1;
 
 	while(!checkAbort())
 	{
@@ -231,8 +233,10 @@ static void forwardOneNode()
 		followLine();
 		pollIR();
 
-		allWhite = sensors[0] < WHITE_LEVEL && sensors[1] < WHITE_LEVEL && sensors[2] < WHITE_LEVEL;
-		isBlack = sensors[1] > 65;
+		// 空隙只有 6 mm，中間感測器看到的範圍會同時包到兩邊的黑，所以在空隙上常常讀不到全白（drivelog 實測約 55）。
+		// 左右兩顆在空隙上是白的；而車子左右晃、中間那顆離開黑線時，總有一邊會壓到黑 → 用「兩側都白」來區分
+		allWhite = sensors[0] < SIDE_WHITE_LEVEL && sensors[1] < GAP_CENTER_LEVEL && sensors[2] < SIDE_WHITE_LEVEL;
+		isBlack = sensors[1] > 75;
 
 		// 除錯燈號：前三顆藍燈 = 目前狀態（1 顆 = 找到第 1 個空隙、2 顆 = 在黑直條上、3 顆 = 找到第 2 個空隙）；白色上最後一顆亮紅燈
 		ledClear();
