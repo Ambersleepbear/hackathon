@@ -30,7 +30,7 @@
 #define PUSH_SPEED 15             // 推瓶蓋時多推一段的速度
 #define MIN_LINE_THRESHOLD 25     // 校正後讀值 > 這個 = 看到線
 #define ARRIVE_EXTRA_MS 100       // 踩到交叉點後再往前多少 ms，讓輪軸靠近交叉點中心（廠商預設 100）
-#define TURN_BLIND_MS 250         // 每轉過一條線前先盲轉多久（廠商 550 對這台太長，會轉成 180 度）
+#define TURN_DEBOUNCE_MS 30       // 轉彎數線的防抖：白／黑要持續這麼久才算數（實測一條線的黑約 200 ms 以上）
 #define LOST_MS 1500              // 直走時三顆都白超過這麼久 = 迷路了，停下來（紅燈），避免原地亂轉或衝出場地
 #define TURN_TIMEOUT_MS 4000      // 轉彎超過這麼久還沒對到線就放棄並停下（紅燈）
 #define PUSH_EXTRA_MS 600         // 推瓶蓋：到交叉點後再往前推多久，讓瓶蓋到下一個交叉點（要實測）
@@ -147,12 +147,14 @@ static void pollIR()
 // - - - 動作 - - - //
 
 // 原地轉到指定方向（N=0 E=1 S=2 W=3，順時針）
-// 每轉過一條線：先盲轉 TURN_BLIND_MS（離開目前這條線和十字中央），再轉到中間感測器看到黑 = 下一條線
-// 90 度做 1 次、180 度做 2 次。TURN_BLIND_MS 要比「轉 90 度所需時間」短、比「離開目前這條線所需時間」長
+// 依 spinlog 實測：原地轉時中間感測器的讀值很乾淨，不是 ~0（白）就是 ~90（黑），一條線約 200~450 ms 的黑，
+// 但輪子在紙上會卡，轉速不穩定，所以「盲轉固定時間」不可靠。改成數線，並加防抖：
+//   白要連續 TURN_DEBOUNCE_MS 才算離開線，黑要連續 TURN_DEBOUNCE_MS 才算碰到下一條線
+// 90 度數 1 條、180 度數 2 條
 static void turnTo(uint8_t dir)
 {
-	uint8_t d = (dir - heading + 4) % 4, lines, k;
-	uint32_t t0;
+	uint8_t d = (dir - heading + 4) % 4, lines, k, phase;
+	uint32_t t0, since;
 	if(d == 0) return;
 	lines = (d == 2) ? 2 : 1;
 	if(d == 3) { motorLeft(-TURN_SPEED); motorRight(TURN_SPEED); }   // 左轉
@@ -160,14 +162,21 @@ static void turnTo(uint8_t dir)
 	t0 = clockMillis();
 	for(k = 0; k < lines && !aborted; ++ k)
 	{
-		ledClear(); ledSet(3, 30, 0, 30); ledRefresh();              // 除錯：紫燈 = 盲轉中
-		_delay_ms(TURN_BLIND_MS);
-		ledClear(); ledSet(3, 0, 30, 30); ledRefresh();              // 除錯：青燈 = 找下一條線
-		while(!checkAbort())
+		for(phase = 0; phase < 2 && !aborted; ++ phase)              // phase 0：等離開線（白）；phase 1：等碰到下一條線（黑）
 		{
-			readCalibratedSensors();
-			if(sensors[1] > 75) break;
-			if(clockMillis() - t0 > TURN_TIMEOUT_MS) { aborted = 1; break; }   // 一直找不到線：停下來（紅燈）
+			ledClear(); ledSet(3, phase ? 0 : 30, phase ? 30 : 0, 30); ledRefresh();   // 除錯：紫 = 等白、青 = 等黑
+			since = 0;
+			while(!checkAbort())
+			{
+				readCalibratedSensors();
+				if(phase == 0 ? (sensors[1] < WHITE_LEVEL) : (sensors[1] > 75))
+				{
+					if(since == 0) since = clockMillis();
+					if(clockMillis() - since >= TURN_DEBOUNCE_MS) break;
+				}
+				else since = 0;
+				if(clockMillis() - t0 > TURN_TIMEOUT_MS) { aborted = 1; break; }   // 太久：停下來（紅燈）
+			}
 		}
 	}
 	stopMotors();
