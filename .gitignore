@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+# 跟相機、場地綁在一起的資料（每次架設都要重做）
+field/field.npz
+field/calib/camera.npz
+field/calib/imgs/
+field/frame_*.png
+field/*.jpg
+# Pocketbot：廠商韌體原始碼與編譯產物（請另外下載，見 pocketbot/setup_firmware.py）
+pocketbot/src/
+pocketbot/build/
+pocketbot/*.hex

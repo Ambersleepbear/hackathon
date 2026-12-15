@@ -1,0 +1,19 @@
+--- a/src/core/main.c	2026-12-15 12:45:13.026990178 +0800
++++ b/src/core/main.c	2026-12-15 13:04:36.086741000 +0800
+@@ -12,6 +12,7 @@
+ #include "programs/linedebug.h"
+ #include "programs/irforwarding.h"
+ #include "programs/visionclient.h"
++#include "programs/sokoban.h"
+ 
+ #include "irmini/irmini.h"
+ 
+@@ -156,7 +157,7 @@
+ 
+ 				// start the program; we block here until the program is complete
+ 				if     (program == 0) runLineFollowingProgram();
+-				else if(program == 1) runFenceProgram();
++				else if(program == 1) runSokobanProgram();   // 原本是 fence，換成我們的 Sokoban
+ 				else if(program == 2) runBarcodeProgram();
+ 				else if(program == 3) runRaveProgram();
+ 				else if(program == 4) runLineDebugProgram();
