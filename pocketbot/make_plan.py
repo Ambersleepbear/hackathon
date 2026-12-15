@@ -9,6 +9,7 @@ moves 的寫法（空白隔開）：
   pN pE pS pW   往該方向推瓶蓋一格（車子走到瓶蓋所在的交叉點，瓶蓋被推到下一個）
   sigK          IR 廣播「我完成進度 K」（K = 1~255）
   waitK         停下來等另一台廣播進度 >= K
+  spinlog       除錯：原地右轉 3 秒並記錄感測器讀值（之後用 read_spinlog.py 讀回）
 """
 import argparse, os, sys, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +24,7 @@ def parse(moves):
         elif len(t) == 2 and t[0] == 'p' and t[1].upper() in DIRS: steps.append(('PUSH', t[1].upper()))
         elif t.lower().startswith('sig'):             steps.append(('SIGNAL', int(t[3:])))
         elif t.lower().startswith('wait'):            steps.append(('WAIT', int(t[4:])))
+        elif t.lower() == 'spinlog':                  steps.append(('SPINLOG', 0))
         else: sys.exit(f'看不懂的步驟：{tok}')
     return steps
 

@@ -235,6 +235,32 @@ static void pushOneNode()
 	stopMotors();
 }
 
+// 除錯：原地右轉並記錄感測器讀值到 EEPROM
+// 從 SPINLOG_ADDR 開始，每 SPINLOG_DT_MS 記一筆（左、中、右各 1 byte，0~100），共 SPINLOG_N 筆
+// 開頭先寫 2 byte 標記 0xA5 0x5A，讀回來時用來確認有記到
+#define SPINLOG_ADDR 0x40
+#define SPINLOG_N 300
+#define SPINLOG_DT_MS 10
+static void spinLog()
+{
+	uint16_t i, addr = SPINLOG_ADDR + 2;
+	uint32_t t;
+	ledClear(); ledSet(3, 30, 30, 0); ledRefresh();      // 黃燈 = 記錄中
+	motorLeft(TURN_SPEED); motorRight(-TURN_SPEED);
+	t = clockMillis();
+	for(i = 0; i < SPINLOG_N && !checkAbort(); ++ i)
+	{
+		readCalibratedSensors();
+		eeprom_update_byte((uint8_t*)(addr ++), (uint8_t)sensors[0]);
+		eeprom_update_byte((uint8_t*)(addr ++), (uint8_t)sensors[1]);
+		eeprom_update_byte((uint8_t*)(addr ++), (uint8_t)sensors[2]);
+		while(clockMillis() - t < (uint32_t)(i + 1) * SPINLOG_DT_MS);   // 固定取樣間隔
+	}
+	stopMotors();
+	eeprom_update_byte((uint8_t*)SPINLOG_ADDR, 0xA5);
+	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR + 1), 0x5A);
+}
+
 // 等另一台的進度到 k
 static void waitFor(uint8_t k)
 {
@@ -282,6 +308,7 @@ void runSokobanProgram()
 		else if(op == OP_PUSH)   { turnTo(arg); pushOneNode(); }
 		else if(op == OP_SIGNAL) { myCheckpoint = arg; broadcastCheckpoint(); broadcastCheckpoint(); }
 		else if(op == OP_WAIT)   { waitFor(arg); }
+		else if(op == OP_SPINLOG) { spinLog(); }
 	}
 	stopMotors();
 
