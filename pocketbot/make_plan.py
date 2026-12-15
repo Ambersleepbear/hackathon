@@ -26,12 +26,18 @@ def parse(moves):
         else: sys.exit(f'看不懂的步驟：{tok}')
     return steps
 
-def simulate(steps, start, caps, cols, rows):
-    """在電腦上先走一遍：檢查有沒有走出場地、推的方向前面有沒有瓶蓋"""
+def simulate(steps, start, caps, cols, rows, heading='N'):
+    """在電腦上先走一遍：檢查有沒有走出場地、推的方向前面有沒有瓶蓋、180 度迴轉數不數得到線"""
     x, y = start; caps = set(caps); ok = True
-    print(f'起點 ({x},{y})')
+    print(f'起點 ({x},{y})，朝 {heading}')
     for i, (op, a) in enumerate(steps):
         if op in ('MOVE', 'PUSH'):
+            if (ORDER.index(a) - ORDER.index(heading)) % 4 == 2:
+                # 車子 180 度是往右轉、數 2 條線，所以右手邊那條路必須存在（場地邊緣可能沒有）
+                mx, my = DIRS[ORDER[(ORDER.index(heading) + 1) % 4]]
+                if not (0 <= x + mx < cols and 0 <= y + my < rows):
+                    print(f'  第 {i+1} 步：在 ({x},{y}) 迴轉 180 度，但右手邊沒有路，車子會數錯線；請改走別的路線'); ok = False
+            heading = a
             dx, dy = DIRS[a]; nx, ny = x + dx, y + dy
             if not (0 <= nx < cols and 0 <= ny < rows):
                 print(f'  第 {i+1} 步 {op} {a}：走出場地了！'); ok = False
@@ -102,7 +108,7 @@ if __name__ == '__main__':
         if not a.heading: sys.exit('沒有用相機的話要給 --heading')
         heading = a.heading; caps = []; cols, rows = 6, 4
         start = tuple(map(int, a.start.split(','))) if a.start else None
-    if start is not None and not simulate(steps, start, caps, cols, rows):
+    if start is not None and not simulate(steps, start, caps, cols, rows, heading):
         if input('模擬有問題，還是要繼續嗎？(y/N) ').lower() != 'y': sys.exit()
     write_plan(steps, a.id, heading)
     if a.flash:

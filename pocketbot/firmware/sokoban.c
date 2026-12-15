@@ -30,8 +30,8 @@
 #define PUSH_SPEED 15             // 推瓶蓋時多推一段的速度
 #define MIN_LINE_THRESHOLD 25     // 校正後讀值 > 這個 = 看到線
 #define ARRIVE_EXTRA_MS 100       // 踩到交叉點後再往前多少 ms，讓輪軸靠近交叉點中心（廠商預設 100）
-#define TURN90_MS 550             // 轉 90 度時，先盲轉多久再開始找線（廠商預設 550）
-#define TURN180_MS 1400           // 轉 180 度時，先盲轉多久（廠商預設 1400）
+#define TURN_MIN_MS 60            // 轉彎開始先盲轉多久（只是避開雜訊，要很短）
+#define TURN_TIMEOUT_MS 4000      // 轉彎超過這麼久還沒對到線就放棄並停下（紅燈）
 #define PUSH_EXTRA_MS 600         // 推瓶蓋：到交叉點後再往前推多久，讓瓶蓋到下一個交叉點（要實測）
 #define BACKOFF_MS 600            // 推完後倒退多久，回到原本的交叉點（通常跟上面一樣）
 #define IR_REPEAT_MS 300          // 等待時每隔多久廣播一次自己的進度
@@ -146,17 +146,34 @@ static void pollIR()
 // - - - 動作 - - - //
 
 // 原地轉到指定方向（N=0 E=1 S=2 W=3，順時針）
+// 原本照廠商用「先盲轉固定時間，再找線」，但這台車轉得比較快，盲轉時間內就已經越過 90 度的那條線，變成轉 180 度。
+// 改成數線：中間那顆感測器「離開黑 → 經過白 → 再碰到黑」= 轉到下一條線；90 度數 1 條、180 度數 2 條
 static void turnTo(uint8_t dir)
 {
-	uint8_t d = (dir - heading + 4) % 4;
+	uint8_t d = (dir - heading + 4) % 4, lines, k;
+	uint32_t t0;
 	if(d == 0) return;
+	lines = (d == 2) ? 2 : 1;
 	if(d == 3) { motorLeft(-TURN_SPEED); motorRight(TURN_SPEED); }   // 左轉
 	else       { motorLeft(TURN_SPEED);  motorRight(-TURN_SPEED); }  // 右轉（含 180 度）
-	if(d == 2) _delay_ms(TURN180_MS); else _delay_ms(TURN90_MS);    // 先盲轉，離開原本的線
-	while(!checkAbort())
+	_delay_ms(TURN_MIN_MS);                                          // 先轉一點點，避免一開始的雜訊
+	t0 = clockMillis();
+	for(k = 0; k < lines && !aborted; ++ k)
 	{
-		readCalibratedSensors();
-		if(sensors[1] > 75) break;                                     // 中間那顆看到新的線 = 對準了
+		ledClear(); ledSet(3, 30, 0, 30); ledRefresh();              // 除錯：紫燈 = 等中間感測器離開黑線
+		while(!checkAbort())
+		{
+			readCalibratedSensors();
+			if(sensors[1] < WHITE_LEVEL) break;
+			if(clockMillis() - t0 > TURN_TIMEOUT_MS) { aborted = 1; break; }   // 一直看到黑：轉不出去，停下來
+		}
+		ledClear(); ledSet(3, 0, 30, 30); ledRefresh();              // 除錯：青燈 = 等中間感測器碰到下一條線
+		while(!checkAbort())
+		{
+			readCalibratedSensors();
+			if(sensors[1] > 75) break;
+			if(clockMillis() - t0 > TURN_TIMEOUT_MS) { aborted = 1; break; }   // 一直找不到線：停下來
+		}
 	}
 	stopMotors();
 	heading = dir;
