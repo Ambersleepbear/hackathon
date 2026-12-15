@@ -281,4 +281,5 @@ void runSokobanProgram()
 	}
 	while(buttonDown());
 	irmShutdown();
+	clockResume();   // IR 跟系統計時器共用 Timer1，irmShutdown 會把計時器一起關掉；不重開的話回到選單後長按會失效
 }
