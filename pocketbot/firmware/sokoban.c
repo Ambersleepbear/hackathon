@@ -41,6 +41,7 @@
 #define ARRIVE_DEFAULT_MS 350     // 量不到黑直條時間時的預設值
 #define TURN_EXTRA_MS 0           // 轉彎偵測完再多轉多久（ms）；轉完明顯不到 90 度就加一點，例如 30
 #define TURN_DEBOUNCE_MS 20       // 轉彎時感測器黑／白要持續這麼久才算數（防抖）
+#define TURN_LEAVE_LEVEL 45       // 轉彎時中間感測器 < 這個 = 離開原本的線（兩條路之間實測 0~38；停的位置不同時可能降不到 30）
 #define TURN_FIND_LEVEL 60        // 轉彎時中間感測器 > 這個 = 碰到下一條線（spinlog 實測：路上 68~96、兩條路之間最多 38）
 #define LOST_MS 1500              // 直走時三顆都白超過這麼久 = 迷路了，停下來（紅燈），避免原地亂轉或衝出場地
 #define TURN_TIMEOUT_MS 4000      // 轉彎超過這麼久還沒對到線就放棄並停下（紅燈）
@@ -188,7 +189,7 @@ static void turnTo(uint8_t dir)
 			while(!checkAbort())
 			{
 				readCalibratedSensors();
-				if(phase == 0 ? (sensors[1] < WHITE_LEVEL) : (sensors[1] > TURN_FIND_LEVEL))
+				if(phase == 0 ? (sensors[1] < TURN_LEAVE_LEVEL) : (sensors[1] > TURN_FIND_LEVEL))
 				{
 					if(since == 0) since = clockMillis();
 					if(clockMillis() - since >= TURN_DEBOUNCE_MS) break;
