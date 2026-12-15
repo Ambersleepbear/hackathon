@@ -28,7 +28,8 @@
 #define TURN_SPEED 22             // 原地旋轉速度（四輪原地轉要側滑，15 太小會卡住不動）
 #define TURN_KICK 40              // 起轉時先用大一點的力量踢一下，克服靜摩擦
 #define TURN_KICK_MS 80
-#define MAX_SPEED 15              // 循線最高速度（廠商 20；慢一點比較不晃、空隙也比較好數）
+#define MAX_SPEED 22              // 循線最高速度（drivelog 實測：15 太小，四輪車會卡住或原地抖動）
+#define MIN_BASE 10               // 循線修正時，兩輪共同往前的速度至少這麼多，避免變成原地扭動不前進
 #define PUSH_SPEED 15             // 推瓶蓋時多推一段的速度
 #define MIN_LINE_THRESHOLD 25     // 校正後讀值 > 這個 = 看到線
 #define BAR_MM 286                // 黑直條長度（0.1 mm），實測 28.6 mm
@@ -123,6 +124,7 @@ static void followLine()
 	diff = (int32_t)(err * P_GAIN + (err - lastErr) * D_GAIN);
 	lastErr = err;
 	base = MAX_SPEED - labs(diff);
+	if(base < MIN_BASE) base = MIN_BASE;
 	left = clamp(base + diff, -MAX_SPEED, MAX_SPEED);
 	right = clamp(base - diff, -MAX_SPEED, MAX_SPEED);
 	motorLeft(left);
