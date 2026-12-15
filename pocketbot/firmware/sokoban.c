@@ -308,6 +308,8 @@ static void spinLog()
 		while(clockMillis() - t < (uint32_t)(i + 1) * SPINLOG_DT_MS);   // 固定取樣間隔
 	}
 	stopMotors();
+	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 2), (uint8_t)(i & 0xff));   // 實際記了幾筆（中途被按鈕停掉時會比較少）
+	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 1), (uint8_t)(i >> 8));
 	eeprom_update_byte((uint8_t*)SPINLOG_ADDR, 0xA5);
 	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR + 1), 0x5A);
 }
@@ -332,6 +334,8 @@ static void driveLog()
 		while(clockMillis() - t < (uint32_t)(i + 1) * SPINLOG_DT_MS);
 	}
 	stopMotors();
+	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 2), (uint8_t)(i & 0xff));
+	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 1), (uint8_t)(i >> 8));
 	eeprom_update_byte((uint8_t*)SPINLOG_ADDR, 0xA6);
 	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR + 1), 0x5B);
 }

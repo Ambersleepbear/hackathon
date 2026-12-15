@@ -29,6 +29,10 @@ tag = (mem.get(ADDR), mem.get(ADDR + 1))
 if tag == (0xA5, 0x5A): kind = 'spinlog'
 elif tag == (0xA6, 0x5B): kind = 'drivelog'
 else: sys.exit('EEPROM 裡沒有 spinlog / drivelog 記錄（車子有跑到那一步嗎？）')
+n = mem.get(ADDR - 2, 0xff) | (mem.get(ADDR - 1, 0xff) << 8)
+if 0 < n <= N:
+    if n < N: print(f'注意：這次只記了 {n} 筆（{n * DT} ms），後面的是舊資料，已經略過（中途按了按鈕？）')
+    N = n
 data = [[mem[ADDR + 2 + 3 * i + k] for k in range(3)] for i in range(N)]
 if kind == 'drivelog':
     raw = [[v * 4 for v in r] for r in data]
