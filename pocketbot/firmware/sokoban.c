@@ -30,9 +30,8 @@
 #define PUSH_SPEED 15             // 推瓶蓋時多推一段的速度
 #define MIN_LINE_THRESHOLD 25     // 校正後讀值 > 這個 = 看到線
 #define ARRIVE_EXTRA_MS 100       // 踩到交叉點後再往前多少 ms，讓輪軸靠近交叉點中心（廠商預設 100）
-#define TURN_MIN_MS 60            // 轉彎開始先盲轉多久（只是避開雜訊，要很短）
-#define TURN_LEAVE_LEVEL 50       // 轉彎時中間感測器 < 這個 = 離開黑線（十字中央附近不會全白，所以比 WHITE_LEVEL 寬鬆）
-#define TURN_FIND_LEVEL 70        // 轉彎時中間感測器 > 這個 = 碰到下一條線
+#define TURN_BLIND_MS 250         // 每轉過一條線前先盲轉多久（廠商 550 對這台太長，會轉成 180 度）
+#define LOST_MS 1500              // 直走時三顆都白超過這麼久 = 迷路了，停下來（紅燈），避免原地亂轉或衝出場地
 #define TURN_TIMEOUT_MS 4000      // 轉彎超過這麼久還沒對到線就放棄並停下（紅燈）
 #define PUSH_EXTRA_MS 600         // 推瓶蓋：到交叉點後再往前推多久，讓瓶蓋到下一個交叉點（要實測）
 #define BACKOFF_MS 600            // 推完後倒退多久，回到原本的交叉點（通常跟上面一樣）
@@ -56,6 +55,8 @@ static uint8_t myCheckpoint;       // 自己最後完成的進度
 static uint8_t otherCheckpoint;    // 收到的另一台進度
 static uint8_t irBuffer[IR_BUF_LEN];
 static uint8_t aborted;
+static uint32_t lastPos = 100;    // 循線：上一次線的位置（0 = 左、100 = 中、200 = 右）
+static int32_t lastErr = 0;
 
 // - - - 小工具 - - - //
 
@@ -102,8 +103,6 @@ static void followLine()
 	uint32_t lineAvg = 0, lineSum = 0, linePos;
 	uint8_t lineOn = 0, i;
 	int32_t err, diff, base, left, right;
-	static uint32_t lastPos = 100;
-	static int32_t lastErr = 0;
 
 	for(i = 0; i < NUM_LINE_SENSORS; ++ i)
 	{
@@ -148,8 +147,8 @@ static void pollIR()
 // - - - 動作 - - - //
 
 // 原地轉到指定方向（N=0 E=1 S=2 W=3，順時針）
-// 原本照廠商用「先盲轉固定時間，再找線」，但這台車轉得比較快，盲轉時間內就已經越過 90 度的那條線，變成轉 180 度。
-// 改成數線：中間那顆感測器「離開黑 → 經過白 → 再碰到黑」= 轉到下一條線；90 度數 1 條、180 度數 2 條
+// 每轉過一條線：先盲轉 TURN_BLIND_MS（離開目前這條線和十字中央），再轉到中間感測器看到黑 = 下一條線
+// 90 度做 1 次、180 度做 2 次。TURN_BLIND_MS 要比「轉 90 度所需時間」短、比「離開目前這條線所需時間」長
 static void turnTo(uint8_t dir)
 {
 	uint8_t d = (dir - heading + 4) % 4, lines, k;
@@ -158,23 +157,17 @@ static void turnTo(uint8_t dir)
 	lines = (d == 2) ? 2 : 1;
 	if(d == 3) { motorLeft(-TURN_SPEED); motorRight(TURN_SPEED); }   // 左轉
 	else       { motorLeft(TURN_SPEED);  motorRight(-TURN_SPEED); }  // 右轉（含 180 度）
-	_delay_ms(TURN_MIN_MS);                                          // 先轉一點點，避免一開始的雜訊
 	t0 = clockMillis();
 	for(k = 0; k < lines && !aborted; ++ k)
 	{
-		ledClear(); ledSet(3, 30, 0, 30); ledRefresh();              // 除錯：紫燈 = 等中間感測器離開黑線
+		ledClear(); ledSet(3, 30, 0, 30); ledRefresh();              // 除錯：紫燈 = 盲轉中
+		_delay_ms(TURN_BLIND_MS);
+		ledClear(); ledSet(3, 0, 30, 30); ledRefresh();              // 除錯：青燈 = 找下一條線
 		while(!checkAbort())
 		{
 			readCalibratedSensors();
-			if(sensors[1] < TURN_LEAVE_LEVEL) break;
-			if(clockMillis() - t0 > TURN_TIMEOUT_MS) { aborted = 1; break; }   // 一直看到黑：轉不出去，停下來
-		}
-		ledClear(); ledSet(3, 0, 30, 30); ledRefresh();              // 除錯：青燈 = 等中間感測器碰到下一條線
-		while(!checkAbort())
-		{
-			readCalibratedSensors();
-			if(sensors[1] > TURN_FIND_LEVEL) break;
-			if(clockMillis() - t0 > TURN_TIMEOUT_MS) { aborted = 1; break; }   // 一直找不到線：停下來
+			if(sensors[1] > 75) break;
+			if(clockMillis() - t0 > TURN_TIMEOUT_MS) { aborted = 1; break; }   // 一直找不到線：停下來（紅燈）
 		}
 	}
 	stopMotors();
@@ -190,6 +183,9 @@ static void forwardOneNode()
 {
 	uint8_t gaps = 0, inGap = 0, allWhite;
 	uint32_t whiteSince = 0;
+
+	lastPos = 100;                    // 每段開始都假設線在正中間，不沿用上一段（轉彎前）的記憶
+	lastErr = 0;
 
 	while(!checkAbort())
 	{
@@ -213,6 +209,7 @@ static void forwardOneNode()
 				if(whiteSince == 0) whiteSince = clockMillis();
 				if(clockMillis() - whiteSince >= GAP_MIN_MS) { gaps ++; inGap = 1; }   // 白夠久才算空隙，避免晃一下就多數
 			}
+			if(whiteSince && clockMillis() - whiteSince > LOST_MS) { aborted = 1; break; }   // 白太久 = 迷路
 		}
 		else
 		{
