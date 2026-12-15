@@ -25,7 +25,9 @@
 
 // - - - 可調參數（實際上場地測過再調） - - - //
 
-#define TURN_SPEED 15             // 原地旋轉速度
+#define TURN_SPEED 22             // 原地旋轉速度（四輪原地轉要側滑，15 太小會卡住不動）
+#define TURN_KICK 40              // 起轉時先用大一點的力量踢一下，克服靜摩擦
+#define TURN_KICK_MS 80
 #define MAX_SPEED 15              // 循線最高速度（廠商 20；慢一點比較不晃、空隙也比較好數）
 #define PUSH_SPEED 15             // 推瓶蓋時多推一段的速度
 #define MIN_LINE_THRESHOLD 25     // 校正後讀值 > 這個 = 看到線
@@ -165,6 +167,9 @@ static void turnTo(uint8_t dir)
 	if(d == 0) return;
 	quarters = (d == 2) ? 2 : 1;
 	side = (d == 3) ? 0 : 2;                                          // 左轉看左感測器，右轉（含 180）看右感測器
+	if(d == 3) { motorLeft(-TURN_KICK); motorRight(TURN_KICK); }     // 先踢一下
+	else       { motorLeft(TURN_KICK);  motorRight(-TURN_KICK); }
+	_delay_ms(TURN_KICK_MS);
 	if(d == 3) { motorLeft(-TURN_SPEED); motorRight(TURN_SPEED); }   // 左轉
 	else       { motorLeft(TURN_SPEED);  motorRight(-TURN_SPEED); }  // 右轉
 	t0 = clockMillis();
