@@ -29,8 +29,12 @@
 #define MAX_SPEED 15              // 循線最高速度（廠商 20；慢一點比較不晃、空隙也比較好數）
 #define PUSH_SPEED 15             // 推瓶蓋時多推一段的速度
 #define MIN_LINE_THRESHOLD 25     // 校正後讀值 > 這個 = 看到線
-#define ARRIVE_EXTRA_MS 150       // 感測器到交叉點中心線後，再往前多少 ms 讓輪軸也到中心（太短：轉彎變 180 度；太長：停過頭）
-#define TURN_DEBOUNCE_MS 30       // 轉彎數線的防抖：白／黑要持續這麼久才算數（實測一條線的黑約 200 ms 以上）
+#define BAR_MM 286                // 黑直條長度（0.1 mm），實測 28.6 mm
+#define ARM_MM 145                // 十字從中心往外伸的長度（0.1 mm），實測 14.5 mm
+#define SENSOR_TO_AXLE_MM 190     // 感測器到輪軸（前後兩組輪子中間）的距離（0.1 mm），實測約 19 mm；停太前面就調小、停太後面就調大
+#define ARRIVE_DEFAULT_MS 350     // 量不到黑直條時間時的預設值
+#define TURN_EXTRA_MS 0           // 轉彎偵測完再多轉多久（ms）；轉完明顯不到 90 度就加一點，例如 30
+#define TURN_DEBOUNCE_MS 20       // 轉彎時感測器黑／白要持續這麼久才算數（防抖）
 #define LOST_MS 1500              // 直走時三顆都白超過這麼久 = 迷路了，停下來（紅燈），避免原地亂轉或衝出場地
 #define TURN_TIMEOUT_MS 4000      // 轉彎超過這麼久還沒對到線就放棄並停下（紅燈）
 #define PUSH_EXTRA_MS 600         // 推瓶蓋：到交叉點後再往前推多久，讓瓶蓋到下一個交叉點（要實測）
@@ -147,29 +151,33 @@ static void pollIR()
 // - - - 動作 - - - //
 
 // 原地轉到指定方向（N=0 E=1 S=2 W=3，順時針）
-// 依 spinlog 實測：原地轉時中間感測器的讀值很乾淨，不是 ~0（白）就是 ~90（黑），一條線約 200~450 ms 的黑，
-// 但輪子在紙上會卡，轉速不穩定，所以「盲轉固定時間」不可靠。改成數線，並加防抖：
-//   白要連續 TURN_DEBOUNCE_MS 才算離開線，黑要連續 TURN_DEBOUNCE_MS 才算碰到下一條線
-// 90 度數 1 條、180 度數 2 條
+//
+// 幾何（實測）：感測器在輪軸前方約 19 mm，左右感測器間距約 11.5 mm；場地的十字往外伸 14.5 mm，接著是 6 mm 白色空隙，再來才是黑直條。
+// 輪軸停在交叉點中心原地轉時，「中間」感測器畫的圓（半徑 19 mm）剛好落在那圈白色空隙裡，永遠看不到任何一條路
+// （廠商的 grid-course 是連續的實線，所以廠商的轉彎方法在那裡可以用、在我們的場地不行）。
+// 左右感測器離輪軸比較遠（約 22 mm），會壓到黑直條的開頭，所以改用「轉向那一側」的感測器數線：
+//   右轉看右感測器、左轉看左感測器：等它碰到黑（新的那條路）→ 再等它離開黑 = 轉了大約 80 度（模擬結果 60~80 度），
+//   剩下的角度由之後的循線修正（容許約 ±18 度）。180 度 = 右轉兩次。
 static void turnTo(uint8_t dir)
 {
-	uint8_t d = (dir - heading + 4) % 4, lines, k, phase;
+	uint8_t d = (dir - heading + 4) % 4, quarters, k, phase, side;
 	uint32_t t0, since;
 	if(d == 0) return;
-	lines = (d == 2) ? 2 : 1;
+	quarters = (d == 2) ? 2 : 1;
+	side = (d == 3) ? 0 : 2;                                          // 左轉看左感測器，右轉（含 180）看右感測器
 	if(d == 3) { motorLeft(-TURN_SPEED); motorRight(TURN_SPEED); }   // 左轉
-	else       { motorLeft(TURN_SPEED);  motorRight(-TURN_SPEED); }  // 右轉（含 180 度）
+	else       { motorLeft(TURN_SPEED);  motorRight(-TURN_SPEED); }  // 右轉
 	t0 = clockMillis();
-	for(k = 0; k < lines && !aborted; ++ k)
+	for(k = 0; k < quarters && !aborted; ++ k)
 	{
-		for(phase = 0; phase < 2 && !aborted; ++ phase)              // phase 0：等離開線（白）；phase 1：等碰到下一條線（黑）
+		for(phase = 0; phase < 2 && !aborted; ++ phase)              // phase 0：等碰到黑；phase 1：等離開黑
 		{
-			ledClear(); ledSet(3, phase ? 0 : 30, phase ? 30 : 0, 30); ledRefresh();   // 除錯：紫 = 等白、青 = 等黑
+			ledClear(); ledSet(3, phase ? 0 : 30, phase ? 30 : 0, 30); ledRefresh();   // 除錯：紫 = 等碰到黑、青 = 等離開黑
 			since = 0;
 			while(!checkAbort())
 			{
 				readCalibratedSensors();
-				if(phase == 0 ? (sensors[1] < WHITE_LEVEL) : (sensors[1] > 75))
+				if(phase == 0 ? (sensors[side] > 65) : (sensors[side] < WHITE_LEVEL))
 				{
 					if(since == 0) since = clockMillis();
 					if(clockMillis() - since >= TURN_DEBOUNCE_MS) break;
@@ -179,6 +187,7 @@ static void turnTo(uint8_t dir)
 			}
 		}
 	}
+	_delay_ms(TURN_EXTRA_MS);                                         // 補最後幾度（預設 0，實測再調）
 	stopMotors();
 	heading = dir;
 }
@@ -191,7 +200,7 @@ static void turnTo(uint8_t dir)
 static void forwardOneNode()
 {
 	uint8_t gaps = 0, inGap = 0, allWhite;
-	uint32_t whiteSince = 0, since;
+	uint32_t whiteSince = 0, since, barStart = 0, arriveMs = ARRIVE_DEFAULT_MS;
 
 	lastPos = 100;                    // 每段開始都假設線在正中間，不沿用上一段（轉彎前）的記憶
 	lastErr = 0;
@@ -216,31 +225,34 @@ static void forwardOneNode()
 			if(!inGap)
 			{
 				if(whiteSince == 0) whiteSince = clockMillis();
-				if(clockMillis() - whiteSince >= GAP_MIN_MS) { gaps ++; inGap = 1; }   // 白夠久才算空隙，避免晃一下就多數
+				if(clockMillis() - whiteSince >= GAP_MIN_MS)                          // 白夠久才算空隙，避免晃一下就多數
+				{
+					gaps ++; inGap = 1;
+					if(gaps == 2 && barStart)                                         // 剛走完黑直條：算出到交叉點中心要再開多久
+						arriveMs = (whiteSince - barStart) * (ARM_MM + SENSOR_TO_AXLE_MM) / BAR_MM;
+				}
 			}
 			if(whiteSince && clockMillis() - whiteSince > LOST_MS) { aborted = 1; break; }   // 白太久 = 迷路
 		}
 		else
 		{
+			if(inGap && gaps == 1) barStart = clockMillis();                        // 第 1 個空隙後踩到黑 = 黑直條開始
 			whiteSince = 0;
 			inGap = 0;
-			if(gaps >= 2 && sensors[1] > 65) break;                                       // 第 2 個空隙後踩到黑
-			if(gaps >= 1 && sensors[0] > 65 && sensors[1] > 65 && sensors[2] > 65) break;  // 三顆都黑（中間的十字）
+			if(gaps >= 2 && sensors[1] > 65) break;                                       // 第 2 個空隙後踩到黑 = 下一個十字的前緣
 		}
 	}
-	// 剛踩到交叉塊的「前緣」時，輪軸還在交叉點後面一段距離；這時原地轉，感測器畫的圓碰不到側邊的路，
-	// 會一路轉到背後那條路，變成 180 度（spinlog 實測就是這樣）。
-	// 所以繼續循線，直到左或右感測器壓到交叉點的橫向那條（= 感測器到了交叉點中心線），再往前 ARRIVE_EXTRA_MS 讓輪軸也到中心
+	// 現在中間感測器剛踩到下一個十字的前緣（離交叉點中心 14.5 mm），輪軸還在後面 19 mm。
+	// 要讓輪軸停在交叉點中心（轉彎才轉得準），還要再前進 14.5 + 19 = 33.5 mm。
+	// 速度用剛剛經過的黑直條（28.6 mm）花了多久來估，這樣電量、輪子卡不卡都會自動跟著調整
+	ledClear(); ledSet(4, 0, 30, 0); ledRefresh();  // 除錯：最下面綠燈 = 正在開到交叉點中心
 	since = clockMillis();
 	while(!aborted && !checkAbort())
 	{
 		readCalibratedSensors();
 		followLine();
-		if(sensors[0] > 65 || sensors[2] > 65) break;
-		if(clockMillis() - since > 800) break;      // 保險：找不到橫線就不等了
+		if(clockMillis() - since >= arriveMs) break;
 	}
-	ledClear(); ledSet(4, 0, 30, 0); ledRefresh();  // 除錯：最下面綠燈 = 已到中心線，正在補最後一段
-	_delay_ms(ARRIVE_EXTRA_MS);
 	stopMotors();
 }
 
