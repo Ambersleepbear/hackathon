@@ -29,7 +29,7 @@
 #define MAX_SPEED 15              // 循線最高速度（廠商 20；慢一點比較不晃、空隙也比較好數）
 #define PUSH_SPEED 15             // 推瓶蓋時多推一段的速度
 #define MIN_LINE_THRESHOLD 25     // 校正後讀值 > 這個 = 看到線
-#define ARRIVE_EXTRA_MS 100       // 踩到交叉點後再往前多少 ms，讓輪軸靠近交叉點中心（廠商預設 100）
+#define ARRIVE_EXTRA_MS 150       // 感測器到交叉點中心線後，再往前多少 ms 讓輪軸也到中心（太短：轉彎變 180 度；太長：停過頭）
 #define TURN_DEBOUNCE_MS 30       // 轉彎數線的防抖：白／黑要持續這麼久才算數（實測一條線的黑約 200 ms 以上）
 #define LOST_MS 1500              // 直走時三顆都白超過這麼久 = 迷路了，停下來（紅燈），避免原地亂轉或衝出場地
 #define TURN_TIMEOUT_MS 4000      // 轉彎超過這麼久還沒對到線就放棄並停下（紅燈）
@@ -191,7 +191,7 @@ static void turnTo(uint8_t dir)
 static void forwardOneNode()
 {
 	uint8_t gaps = 0, inGap = 0, allWhite;
-	uint32_t whiteSince = 0;
+	uint32_t whiteSince = 0, since;
 
 	lastPos = 100;                    // 每段開始都假設線在正中間，不沿用上一段（轉彎前）的記憶
 	lastErr = 0;
@@ -228,6 +228,18 @@ static void forwardOneNode()
 			if(gaps >= 1 && sensors[0] > 65 && sensors[1] > 65 && sensors[2] > 65) break;  // 三顆都黑（中間的十字）
 		}
 	}
+	// 剛踩到交叉塊的「前緣」時，輪軸還在交叉點後面一段距離；這時原地轉，感測器畫的圓碰不到側邊的路，
+	// 會一路轉到背後那條路，變成 180 度（spinlog 實測就是這樣）。
+	// 所以繼續循線，直到左或右感測器壓到交叉點的橫向那條（= 感測器到了交叉點中心線），再往前 ARRIVE_EXTRA_MS 讓輪軸也到中心
+	since = clockMillis();
+	while(!aborted && !checkAbort())
+	{
+		readCalibratedSensors();
+		followLine();
+		if(sensors[0] > 65 || sensors[2] > 65) break;
+		if(clockMillis() - since > 800) break;      // 保險：找不到橫線就不等了
+	}
+	ledClear(); ledSet(4, 0, 30, 0); ledRefresh();  // 除錯：最下面綠燈 = 已到中心線，正在補最後一段
 	_delay_ms(ARRIVE_EXTRA_MS);
 	stopMotors();
 }
