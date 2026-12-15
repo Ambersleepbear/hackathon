@@ -219,6 +219,12 @@ static void forwardOneNode()
 	lastPos = 100;                    // 每段開始都假設線在正中間，不沿用上一段（轉彎前）的記憶
 	lastErr = 0;
 
+	// 從交叉點中心出發時，感測器停在 6 mm 的白色空隙裡、離黑直條只剩 1.5 mm，
+	// 一開動幾乎馬上就壓到直條，來不及「白 15 ms」→ 第 1 個空隙會漏數，變成多走一格（實測約 5 次 1 次）。
+	// 所以出發前先看一眼：已經在白色上，就直接當作第 1 個空隙已經找到
+	readCalibratedSensors();
+	if(sensors[0] < WHITE_LEVEL && sensors[1] < WHITE_LEVEL && sensors[2] < WHITE_LEVEL) state = 1;
+
 	while(!checkAbort())
 	{
 		readCalibratedSensors();
