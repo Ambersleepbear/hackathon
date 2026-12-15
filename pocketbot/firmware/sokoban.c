@@ -41,6 +41,7 @@
 #define ARRIVE_DEFAULT_MS 350     // 量不到黑直條時間時的預設值
 #define TURN_EXTRA_MS 0           // 轉彎偵測完再多轉多久（ms）；轉完明顯不到 90 度就加一點，例如 30
 #define TURN_DEBOUNCE_MS 20       // 轉彎時感測器黑／白要持續這麼久才算數（防抖）
+#define TURN_FIND_LEVEL 60        // 轉彎時中間感測器 > 這個 = 碰到下一條線（spinlog 實測：路上 68~96、兩條路之間最多 38）
 #define LOST_MS 1500              // 直走時三顆都白超過這麼久 = 迷路了，停下來（紅燈），避免原地亂轉或衝出場地
 #define TURN_TIMEOUT_MS 4000      // 轉彎超過這麼久還沒對到線就放棄並停下（紅燈）
 #define PUSH_EXTRA_MS 600         // 推瓶蓋：到交叉點後再往前推多久，讓瓶蓋到下一個交叉點（要實測）
@@ -162,20 +163,17 @@ static void pollIR()
 
 // 原地轉到指定方向（N=0 E=1 S=2 W=3，順時針）
 //
-// 幾何（實測）：感測器在輪軸前方約 19 mm，左右感測器間距約 11.5 mm；場地的十字往外伸 14.5 mm，接著是 6 mm 白色空隙，再來才是黑直條。
-// 輪軸停在交叉點中心原地轉時，「中間」感測器畫的圓（半徑 19 mm）剛好落在那圈白色空隙裡，永遠看不到任何一條路
-// （廠商的 grid-course 是連續的實線，所以廠商的轉彎方法在那裡可以用、在我們的場地不行）。
-// 左右感測器離輪軸比較遠（約 22 mm），會壓到黑直條的開頭，所以改用「轉向那一側」的感測器數線：
-//   右轉看右感測器、左轉看左感測器：等它碰到黑（新的那條路）→ 再等它離開黑 = 轉了大約 80 度（模擬結果 60~80 度），
-//   剩下的角度由之後的循線修正（容許約 ±18 度）。180 度 = 右轉兩次。
+// 依 spinlog 實測（車子先走一格停在十字中心，再原地右轉）：
+//   中間感測器：先離開原本的路（降到 ~20），轉到新的路時升到 90 以上；兩條路之間最多只到 ~38
+//   右感測器：轉 90 度前會先出現兩個 45~55 的小凸起（壓到十字邊角），不能拿來判斷
+// 所以用中間感測器：離開線（< WHITE_LEVEL）→ 碰到下一條線（> TURN_FIND_LEVEL）= 轉了 90 度；180 度做兩次
 static void turnTo(uint8_t dir)
 {
-	uint8_t d = (dir - heading + 4) % 4, quarters, k, phase, side;
+	uint8_t d = (dir - heading + 4) % 4, quarters, k, phase;
 	uint32_t t0, since;
 	if(d == 0) return;
 	quarters = (d == 2) ? 2 : 1;
-	side = (d == 3) ? 0 : 2;                                          // 左轉看左感測器，右轉（含 180）看右感測器
-	if(d == 3) { motorLeft(-TURN_KICK); motorRight(TURN_KICK); }     // 先踢一下
+	if(d == 3) { motorLeft(-TURN_KICK); motorRight(TURN_KICK); }     // 先踢一下，克服靜摩擦
 	else       { motorLeft(TURN_KICK);  motorRight(-TURN_KICK); }
 	_delay_ms(TURN_KICK_MS);
 	if(d == 3) { motorLeft(-TURN_SPEED); motorRight(TURN_SPEED); }   // 左轉
@@ -183,14 +181,14 @@ static void turnTo(uint8_t dir)
 	t0 = clockMillis();
 	for(k = 0; k < quarters && !aborted; ++ k)
 	{
-		for(phase = 0; phase < 2 && !aborted; ++ phase)              // phase 0：等碰到黑；phase 1：等離開黑
+		for(phase = 0; phase < 2 && !aborted; ++ phase)              // phase 0：等離開線；phase 1：等碰到下一條線
 		{
-			ledClear(); ledSet(3, phase ? 0 : 30, phase ? 30 : 0, 30); ledRefresh();   // 除錯：紫 = 等碰到黑、青 = 等離開黑
+			ledClear(); ledSet(3, phase ? 0 : 30, phase ? 30 : 0, 30); ledRefresh();   // 除錯：紫 = 等離開線、青 = 等下一條線
 			since = 0;
 			while(!checkAbort())
 			{
 				readCalibratedSensors();
-				if(phase == 0 ? (sensors[side] > 65) : (sensors[side] < WHITE_LEVEL))
+				if(phase == 0 ? (sensors[1] < WHITE_LEVEL) : (sensors[1] > TURN_FIND_LEVEL))
 				{
 					if(since == 0) since = clockMillis();
 					if(clockMillis() - since >= TURN_DEBOUNCE_MS) break;
