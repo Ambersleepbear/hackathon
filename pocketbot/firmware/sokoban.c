@@ -31,6 +31,8 @@
 #define MIN_LINE_THRESHOLD 25     // 校正後讀值 > 這個 = 看到線
 #define ARRIVE_EXTRA_MS 100       // 踩到交叉點後再往前多少 ms，讓輪軸靠近交叉點中心（廠商預設 100）
 #define TURN_MIN_MS 60            // 轉彎開始先盲轉多久（只是避開雜訊，要很短）
+#define TURN_LEAVE_LEVEL 50       // 轉彎時中間感測器 < 這個 = 離開黑線（十字中央附近不會全白，所以比 WHITE_LEVEL 寬鬆）
+#define TURN_FIND_LEVEL 70        // 轉彎時中間感測器 > 這個 = 碰到下一條線
 #define TURN_TIMEOUT_MS 4000      // 轉彎超過這麼久還沒對到線就放棄並停下（紅燈）
 #define PUSH_EXTRA_MS 600         // 推瓶蓋：到交叉點後再往前推多久，讓瓶蓋到下一個交叉點（要實測）
 #define BACKOFF_MS 600            // 推完後倒退多久，回到原本的交叉點（通常跟上面一樣）
@@ -164,14 +166,14 @@ static void turnTo(uint8_t dir)
 		while(!checkAbort())
 		{
 			readCalibratedSensors();
-			if(sensors[1] < WHITE_LEVEL) break;
+			if(sensors[1] < TURN_LEAVE_LEVEL) break;
 			if(clockMillis() - t0 > TURN_TIMEOUT_MS) { aborted = 1; break; }   // 一直看到黑：轉不出去，停下來
 		}
 		ledClear(); ledSet(3, 0, 30, 30); ledRefresh();              // 除錯：青燈 = 等中間感測器碰到下一條線
 		while(!checkAbort())
 		{
 			readCalibratedSensors();
-			if(sensors[1] > 75) break;
+			if(sensors[1] > TURN_FIND_LEVEL) break;
 			if(clockMillis() - t0 > TURN_TIMEOUT_MS) { aborted = 1; break; }   // 一直找不到線：停下來
 		}
 	}
