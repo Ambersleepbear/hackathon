@@ -34,7 +34,10 @@
 #define MIN_LINE_THRESHOLD 25     // 校正後讀值 > 這個 = 看到線
 #define BAR_MM 286                // 黑直條長度（0.1 mm），實測 28.6 mm
 #define ARM_MM 145                // 十字從中心往外伸的長度（0.1 mm），實測 14.5 mm
-#define SENSOR_TO_AXLE_MM 190     // 感測器到輪軸（前後兩組輪子中間）的距離（0.1 mm），實測約 19 mm；停太前面就調小、停太後面就調大
+#define SENSOR_TO_AXLE_MM 190     // 感測器到輪軸（前後兩組輪子中間）的距離（0.1 mm），實測約 19 mm
+#define ARRIVE_MM 160             // 踩到十字前緣後再開多遠（0.1 mm）。理論上 = ARM_MM + SENSOR_TO_AXLE_MM = 33.5 mm，
+                                  // 但實測會衝過頭約 18 mm（黑直條是在加速途中量的，速度被低估），所以實際用 16 mm。
+                                  // 車身中間停在十字中心「前面」就調小、停在「後面」就調大
 #define ARRIVE_DEFAULT_MS 350     // 量不到黑直條時間時的預設值
 #define TURN_EXTRA_MS 0           // 轉彎偵測完再多轉多久（ms）；轉完明顯不到 90 度就加一點，例如 30
 #define TURN_DEBOUNCE_MS 20       // 轉彎時感測器黑／白要持續這麼久才算數（防抖）
@@ -246,7 +249,7 @@ static void forwardOneNode()
 
 		if(state == 1) barStart = okSince;                                 // 黑直條從 okSince 開始
 		if(state == 2 && barStart)                                         // 第 2 個空隙從 okSince 開始 → 黑直條花了多久
-			arriveMs = (okSince - barStart) * (ARM_MM + SENSOR_TO_AXLE_MM) / BAR_MM;
+			arriveMs = (okSince - barStart) * ARRIVE_MM / BAR_MM;
 		if(state == 3) break;                                              // 踩到下一個十字的前緣
 		state ++;
 		okSince = 0;
