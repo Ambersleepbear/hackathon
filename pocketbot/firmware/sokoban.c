@@ -44,7 +44,8 @@
 #define BACKOFF_MS 600            // 推完後倒退多久，回到原本的交叉點（通常跟上面一樣）
 #define IR_REPEAT_MS 300          // 等待時每隔多久廣播一次自己的進度
 #define WHITE_LEVEL 30            // 校正後讀值 < 這個 = 白
-#define GAP_MIN_MS 10             // 三顆都白要持續多久才算一個空隙（太大會漏數、太小會多數）
+#define BAR_MIN_MS 60             // 黑直條要連續黑這麼久才算真的上了直條（直條 28.6 mm，走過去要好幾百 ms）
+#define GAP_MIN_MS 15             // 三顆都白要持續多久才算一個空隙（太大會漏數、太小會多數）
 
 #define P_GAIN 0.25f
 #define D_GAIN 0.1f
@@ -206,8 +207,11 @@ static void turnTo(uint8_t dir)
 // 數到第 2 個空隙之後，中間那顆再看到黑 = 到了下一個交叉點（三顆都黑也算，作為備援）
 static void forwardOneNode()
 {
-	uint8_t gaps = 0, inGap = 0, allWhite;
-	uint32_t whiteSince = 0, since, barStart = 0, arriveMs = ARRIVE_DEFAULT_MS;
+	// 狀態：0 等第 1 個空隙 → 1 等黑直條 → 2 等第 2 個空隙 → 3 等下一個十字的前緣
+	// 每個狀態都要「持續一段時間」才算數，避免感測器剛好壓在黑白交界時閃一下就被誤判
+	//（實測：從交叉點中心出發時感測器就在 6 mm 的白色空隙裡，一開動就碰到黑直條的邊緣，很容易閃）
+	uint8_t state = 0, allWhite, isBlack, ok;
+	uint32_t okSince = 0, whiteSince = 0, since, barStart = 0, arriveMs = ARRIVE_DEFAULT_MS;
 
 	lastPos = 100;                    // 每段開始都假設線在正中間，不沿用上一段（轉彎前）的記憶
 	lastErr = 0;
@@ -219,35 +223,33 @@ static void forwardOneNode()
 		pollIR();
 
 		allWhite = sensors[0] < WHITE_LEVEL && sensors[1] < WHITE_LEVEL && sensors[2] < WHITE_LEVEL;
+		isBlack = sensors[1] > 65;
 
-		// 除錯燈號：數到幾個空隙就亮幾顆藍燈；正在白色上時最後一顆亮紅燈
+		// 除錯燈號：前三顆藍燈 = 目前狀態（1 顆 = 找到第 1 個空隙、2 顆 = 在黑直條上、3 顆 = 找到第 2 個空隙）；白色上最後一顆亮紅燈
 		ledClear();
-		if(gaps >= 1) ledSet(0, 0, 0, 40);
-		if(gaps >= 2) ledSet(1, 0, 0, 40);
-		if(gaps >= 3) ledSet(2, 0, 0, 40);
+		if(state >= 1) ledSet(0, 0, 0, 40);
+		if(state >= 2) ledSet(1, 0, 0, 40);
+		if(state >= 3) ledSet(2, 0, 0, 40);
 		if(allWhite) ledSet(4, 40, 0, 0);
 		ledRefresh();
-		if(allWhite)
-		{
-			if(!inGap)
-			{
-				if(whiteSince == 0) whiteSince = clockMillis();
-				if(clockMillis() - whiteSince >= GAP_MIN_MS)                          // 白夠久才算空隙，避免晃一下就多數
-				{
-					gaps ++; inGap = 1;
-					if(gaps == 2 && barStart)                                         // 剛走完黑直條：算出到交叉點中心要再開多久
-						arriveMs = (whiteSince - barStart) * (ARM_MM + SENSOR_TO_AXLE_MM) / BAR_MM;
-				}
-			}
-			if(whiteSince && clockMillis() - whiteSince > LOST_MS) { aborted = 1; break; }   // 白太久 = 迷路
-		}
-		else
-		{
-			if(inGap && gaps == 1) barStart = clockMillis();                        // 第 1 個空隙後踩到黑 = 黑直條開始
-			whiteSince = 0;
-			inGap = 0;
-			if(gaps >= 2 && sensors[1] > 65) break;                                       // 第 2 個空隙後踩到黑 = 下一個十字的前緣
-		}
+
+		// 迷路保護：白太久
+		if(allWhite) { if(whiteSince == 0) whiteSince = clockMillis(); }
+		else whiteSince = 0;
+		if(whiteSince && clockMillis() - whiteSince > LOST_MS) { aborted = 1; break; }
+
+		// 這個狀態要等的條件
+		ok = (state == 0 || state == 2) ? allWhite : isBlack;
+		if(!ok) { okSince = 0; continue; }
+		if(okSince == 0) okSince = clockMillis();
+		if(clockMillis() - okSince < ((state == 1) ? BAR_MIN_MS : GAP_MIN_MS)) continue;
+
+		if(state == 1) barStart = okSince;                                 // 黑直條從 okSince 開始
+		if(state == 2 && barStart)                                         // 第 2 個空隙從 okSince 開始 → 黑直條花了多久
+			arriveMs = (okSince - barStart) * (ARM_MM + SENSOR_TO_AXLE_MM) / BAR_MM;
+		if(state == 3) break;                                              // 踩到下一個十字的前緣
+		state ++;
+		okSince = 0;
 	}
 	// 現在中間感測器剛踩到下一個十字的前緣（離交叉點中心 14.5 mm），輪軸還在後面 19 mm。
 	// 要讓輪軸停在交叉點中心（轉彎才轉得準），還要再前進 14.5 + 19 = 33.5 mm。
