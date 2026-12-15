@@ -299,6 +299,30 @@ static void spinLog()
 	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR + 1), 0x5A);
 }
 
+// 除錯：循線直走並記錄「原始」讀值（ADC / 4，0~255），用來檢查校正值對不對
+// 標記 0xA6 0x5B（跟 spinlog 不同），資料格式相同
+static void driveLog()
+{
+	uint16_t i, addr = SPINLOG_ADDR + 2, raw[NUM_LINE_SENSORS];
+	uint32_t t;
+	ledClear(); ledSet(3, 30, 30, 0); ledRefresh();      // 黃燈 = 記錄中
+	lastPos = 100; lastErr = 0;
+	t = clockMillis();
+	for(i = 0; i < SPINLOG_N && !checkAbort(); ++ i)
+	{
+		lineSensorRead(raw);
+		readCalibratedSensors();
+		followLine();
+		eeprom_update_byte((uint8_t*)(addr ++), (uint8_t)(raw[0] >> 2));
+		eeprom_update_byte((uint8_t*)(addr ++), (uint8_t)(raw[1] >> 2));
+		eeprom_update_byte((uint8_t*)(addr ++), (uint8_t)(raw[2] >> 2));
+		while(clockMillis() - t < (uint32_t)(i + 1) * SPINLOG_DT_MS);
+	}
+	stopMotors();
+	eeprom_update_byte((uint8_t*)SPINLOG_ADDR, 0xA6);
+	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR + 1), 0x5B);
+}
+
 // 等另一台的進度到 k
 static void waitFor(uint8_t k)
 {
@@ -347,6 +371,7 @@ void runSokobanProgram()
 		else if(op == OP_SIGNAL) { myCheckpoint = arg; broadcastCheckpoint(); broadcastCheckpoint(); }
 		else if(op == OP_WAIT)   { waitFor(arg); }
 		else if(op == OP_SPINLOG) { spinLog(); }
+		else if(op == OP_DRIVELOG) { driveLog(); }
 	}
 	stopMotors();
 

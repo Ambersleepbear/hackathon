@@ -14,5 +14,6 @@
 #define OP_SIGNAL 3   // 用 IR 廣播「我完成進度 arg 了」
 #define OP_WAIT   4   // 停下來，等另一台廣播進度 >= arg 才繼續
 #define OP_SPINLOG 5  // 除錯：原地右轉 3 秒，把三顆感測器讀值記進 EEPROM（用 read_spinlog.py 讀回來）
+#define OP_DRIVELOG 6 // 除錯：循線直走 3 秒（不停車），把三顆感測器的「原始」讀值記進 EEPROM
 
 void runSokobanProgram();
