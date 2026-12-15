@@ -47,7 +47,7 @@
 #define BACKOFF_MS 600            // 推完後倒退多久，回到原本的交叉點（通常跟上面一樣）
 #define IR_REPEAT_MS 300          // 等待時每隔多久廣播一次自己的進度
 #define WHITE_LEVEL 30            // 校正後讀值 < 這個 = 白
-#define GAP_CENTER_LEVEL 70       // 數空隙時：中間感測器 < 這個就算「變淺」（空隙太窄，讀不到全白）
+#define GAP_CENTER_LEVEL 75       // 數空隙時：中間感測器 < 這個就算「變淺」（空隙太窄讀不到全白；drivelog 實測空隙上 36~63）
 #define SIDE_WHITE_LEVEL 45       // 數空隙時：左右感測器 < 這個算白
 #define BAR_MIN_MS 60             // 黑直條要連續黑這麼久才算真的上了直條（直條 28.6 mm，走過去要好幾百 ms）
 #define GAP_MIN_MS 15             // 三顆都白要持續多久才算一個空隙（太大會漏數、太小會多數）
@@ -236,7 +236,7 @@ static void forwardOneNode()
 		// 空隙只有 6 mm，中間感測器看到的範圍會同時包到兩邊的黑，所以在空隙上常常讀不到全白（drivelog 實測約 55）。
 		// 左右兩顆在空隙上是白的；而車子左右晃、中間那顆離開黑線時，總有一邊會壓到黑 → 用「兩側都白」來區分
 		allWhite = sensors[0] < SIDE_WHITE_LEVEL && sensors[1] < GAP_CENTER_LEVEL && sensors[2] < SIDE_WHITE_LEVEL;
-		isBlack = sensors[1] > 75;
+		isBlack = sensors[1] > 85;                                      // 黑直條上實測 99
 
 		// 除錯燈號：前三顆藍燈 = 目前狀態（1 顆 = 找到第 1 個空隙、2 顆 = 在黑直條上、3 顆 = 找到第 2 個空隙）；白色上最後一顆亮紅燈
 		ledClear();
@@ -312,6 +312,9 @@ static void spinLog()
 		while(clockMillis() - t < (uint32_t)(i + 1) * SPINLOG_DT_MS);   // 固定取樣間隔
 	}
 	stopMotors();
+	t = clockMillis() - t;                                                // 實際花了多久（寫 EEPROM 很慢，每筆其實不只 10 ms）
+	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 4), (uint8_t)(t & 0xff));
+	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 3), (uint8_t)(t >> 8));
 	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 2), (uint8_t)(i & 0xff));   // 實際記了幾筆（中途被按鈕停掉時會比較少）
 	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 1), (uint8_t)(i >> 8));
 	eeprom_update_byte((uint8_t*)SPINLOG_ADDR, 0xA5);
@@ -338,6 +341,9 @@ static void driveLog()
 		while(clockMillis() - t < (uint32_t)(i + 1) * SPINLOG_DT_MS);
 	}
 	stopMotors();
+	t = clockMillis() - t;                                                // 實際花了多久（寫 EEPROM 很慢，每筆其實不只 10 ms）
+	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 4), (uint8_t)(t & 0xff));
+	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 3), (uint8_t)(t >> 8));
 	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 2), (uint8_t)(i & 0xff));
 	eeprom_update_byte((uint8_t*)(SPINLOG_ADDR - 1), (uint8_t)(i >> 8));
 	eeprom_update_byte((uint8_t*)SPINLOG_ADDR, 0xA6);

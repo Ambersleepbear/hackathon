@@ -34,6 +34,10 @@ if 0 < n <= N:
     if n < N: print(f'注意：這次只記了 {n} 筆（{n * DT} ms），後面的是舊資料，已經略過（中途按了按鈕？）')
     N = n
 data = [[mem[ADDR + 2 + 3 * i + k] for k in range(3)] for i in range(N)]
+el = mem.get(ADDR - 4, 0xff) | (mem.get(ADDR - 3, 0xff) << 8)
+if 0 < el < 0xffff and N:
+    DT = el / N
+    print(f'實際經過 {el} ms，每筆約 {DT:.1f} ms')
 if kind == 'drivelog':
     raw = [[v * 4 for v in r] for r in data]
     cal = [[max(0, min(100, (min(max(v, mins[k]), maxs[k]) - mins[k]) * 100 // (maxs[k] - mins[k] + 1))) for k, v in enumerate(r)] for r in raw]
@@ -42,7 +46,7 @@ else:
 with open('spinlog.csv', 'w') as f:
     f.write('ms,left,center,right' + (',raw_left,raw_center,raw_right' if raw else '') + '\n')
     for i in range(N):
-        f.write(','.join(map(str, [i * DT] + cal[i] + (raw[i] if raw else []))) + '\n')
+        f.write(','.join(map(str, [round(i * DT)] + cal[i] + (raw[i] if raw else []))) + '\n')
 print('類型：', kind, '，已存 spinlog.csv')
 if raw:
     for k, name in enumerate(('左', '中', '右')):
